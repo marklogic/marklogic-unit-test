@@ -1,5 +1,7 @@
 @Library('shared-libraries') _
 
+def publishGradleHome = null
+
 def setupDockerMarkLogic(String image){
   cleanupDocker()
   sh label:'mlsetup', script: '''#!/bin/bash
@@ -59,14 +61,48 @@ pipeline{
         branch 'develop'
       }
       steps{
-        sh label:'publish', script: '''#!/bin/bash
-          export JAVA_HOME=$JAVA_HOME_DIR
-          export GRADLE_USER_HOME=$WORKSPACE/$GRADLE_DIR
-          export PATH=$JAVA_HOME/bin:$PATH
-          cp ~/.gradle/gradle.properties $GRADLE_USER_HOME;
-          cd marklogic-unit-test
-           ./gradlew publish
-        '''
+        script {
+          publishGradleHome = sh(
+            script: 'mktemp -d "$WORKSPACE/gradle-publish-XXXXXXXXXX"',
+            returnStdout: true
+          ).trim()
+          withEnv(["GRADLE_USER_HOME=${publishGradleHome}"]) {
+            withCredentials([usernamePassword(
+              credentialsId: 'ml-maven-artifactory-publish',
+              usernameVariable: 'ORG_GRADLE_PROJECT_mavenUser',
+              passwordVariable: 'ORG_GRADLE_PROJECT_mavenPassword'
+            )]) {
+              sh label:'publish', script: '''#!/bin/bash
+                set -e
+                set +x
+                : "${ORG_GRADLE_PROJECT_publishUrl:?Global publish URL is missing}"
+                : "${ORG_GRADLE_PROJECT_mavenUser:?Maven username is missing}"
+                : "${ORG_GRADLE_PROJECT_mavenPassword:?Maven password is missing}"
+
+                export JAVA_HOME=$JAVA_HOME_DIR
+                export PATH=$JAVA_HOME/bin:$PATH
+                cd marklogic-unit-test
+                ./gradlew publish
+              '''
+            }
+          }
+        }
+      }
+      post {
+        always {
+          script {
+            if (publishGradleHome) {
+              withEnv(["PUBLISH_GRADLE_HOME=${publishGradleHome}"]) {
+                sh '''#!/bin/bash
+                  set -e
+                  rm -rf -- "$PUBLISH_GRADLE_HOME"
+                  test ! -e "$PUBLISH_GRADLE_HOME"
+                  echo "Temporary Gradle home removed"
+                '''
+              }
+            }
+          }
+        }
       }
     }
   }
