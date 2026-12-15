@@ -3,7 +3,7 @@
 def publishGradleHome = null
 
 pipeline {
-  agent { label 'ml-r8-clt03' }
+  agent { label 'devExpLinuxPool' }
 
   options {
     checkoutToSubdirectory 'marklogic-unit-test'
